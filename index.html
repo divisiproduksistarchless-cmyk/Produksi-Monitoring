@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitoring Produksi Starchless — Dashboard v2</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; }
+    }
+    .meeting-mode .no-meeting { display: none !important; }
+    .meeting-mode .kpi-card { transform: scale(1.01); }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased" id="appBody">
+
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-emerald-600 via-teal-600 to-cyan-700 p-2 shadow-md flex items-center justify-center shrink-0">
+          <svg viewBox="0 0 64 64" class="w-full h-full" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Logo Starchless">
+            <circle cx="32" cy="32" r="28" stroke="rgba(255,255,255,0.35)" stroke-width="2" stroke-dasharray="4 3"/>
+            <path d="M18 39C18 28.5 25.5 21 37 19C35 28 30 34 22 39" fill="#ECFDF5"/>
+            <path d="M23 43L44 22" stroke="#A7F3D0" stroke-width="3.5" stroke-linecap="round"/>
+            <path d="M36 45C43 43 47 38 47 31" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round"/>
+            <circle cx="46" cy="21" r="4" fill="#FDE68A"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Divisi Starchless</span>
+            <span id="syncBadge" class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600">Siap</span>
+          </div>
+          <h1 class="text-lg sm:text-xl font-bold text-slate-900 leading-tight">Monitoring Produksi Starchless</h1>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 no-print">
+        <button onclick="openModal()" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition">
+          + Input Data
+        </button>
+        <button onclick="toggleMeetingMode()" id="btnMeeting" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium transition">
+          Mode Meeting
+        </button>
+        <div class="relative group">
+          <button class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium">
+            Download ▾
+          </button>
+          <div class="hidden group-hover:block hover:block absolute right-0 mt-1 w-56 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-40">
+            <button onclick="exportPNG()" class="w-full text-left px-4 py-2 text-sm hover:bg-slate-50">Gambar Dashboard (PNG)</button>
+            <button onclick="exportChartPNG()" class="w-full text-left px-4 py-2 text-sm hover:bg-slate-50">Gambar Grafik Tren (PNG)</button>
+            <button onclick="exportPDF()" class="w-full text-left px-4 py-2 text-sm hover:bg-slate-50">Laporan + Grafik (PDF)</button>
+            <button onclick="exportXLSX()" class="w-full text-left px-4 py-2 text-sm hover:bg-slate-50">Spreadsheet + Jadwal (XLSX)</button>
+          </div>
+        </div>
+        <button onclick="loadData()" class="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm" title="Refresh dari Google Sheets">
+          ↻
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="captureArea" class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Filter Bar -->
+    <section class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm no-print">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">Dari Tanggal</label>
+          <input type="date" id="filterStart" onchange="renderAll()" class="w-full rounded-lg border-slate-300 text-sm px-3 py-2 border" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">Sampai Tanggal</label>
+          <input type="date" id="filterEnd" onchange="renderAll()" class="w-full rounded-lg border-slate-300 text-sm px-3 py-2 border" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">Produk</label>
+          <select id="filterProduk" onchange="renderAll()" class="w-full rounded-lg border-slate-300 text-sm px-3 py-2 border bg-white">
+            <option value="">Semua Produk</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">Shift</label>
+          <select id="filterShift" onchange="renderAll()" class="w-full rounded-lg border-slate-300 text-sm px-3 py-2 border bg-white">
+            <option value="">Semua Shift</option>
+            <option value="1">Shift 1</option>
+            <option value="2">Shift 2</option>
+            <option value="3">Shift 3</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">Cari Kode Trace / Group</label>
+          <input type="text" id="filterSearch" oninput="renderAll()" placeholder="Ketik kata kunci..." class="w-full rounded-lg border-slate-300 text-sm px-3 py-2 border" />
+        </div>
+      </div>
+    </section>
+
+    <!-- KPI & Yield Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div class="kpi-card bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs font-semibold text-slate-500 uppercase">Total Cooking</p>
+        <p id="kpiCooking" class="text-2xl font-bold text-slate-900 mt-1">0</p>
+        <p class="text-xs text-slate-400 mt-1">Cooking Result</p>
+      </div>
+      <div class="kpi-card bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs font-semibold text-slate-500 uppercase">Total Coating</p>
+        <p id="kpiCoating" class="text-2xl font-bold text-emerald-700 mt-1">0</p>
+        <p class="text-xs text-slate-400 mt-1">Coating Result</p>
+      </div>
+      <div class="kpi-card bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs font-semibold text-slate-500 uppercase">Total Reject</p>
+        <p id="kpiReject" class="text-2xl font-bold text-rose-600 mt-1">0</p>
+        <p id="kpiRejectSub" class="text-xs text-slate-400 mt-1">Masse: 0 | Bersih: 0</p>
+      </div>
+      <div class="kpi-card bg-gradient-to-br from-emerald-600 to-teal-700 rounded-2xl p-4 text-white shadow-sm">
+        <p class="text-xs font-semibold text-emerald-100 uppercase">Yield Produksi</p>
+        <p id="kpiYield" class="text-3xl font-extrabold mt-1">0.0%</p>
+        <p class="text-xs text-emerald-100 mt-1">Coating / Cooking</p>
+      </div>
+      <div class="kpi-card bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs font-semibold text-slate-500 uppercase">Total Batch / Counter</p>
+        <p id="kpiCounter" class="text-2xl font-bold text-slate-900 mt-1">0</p>
+        <p id="kpiRows" class="text-xs text-slate-400 mt-1">0 baris data</p>
+      </div>
+    </section>
+
+    <!-- Charts -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div class="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <h2 class="text-sm font-bold text-slate-800 mb-3">Tren Cooking, Coating & Yield (%)</h2>
+        <div class="h-72"><canvas id="trendChart"></canvas></div>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+        <h2 class="text-sm font-bold text-slate-800 mb-3">Komposisi Output vs Reject</h2>
+        <div class="h-72"><canvas id="rejectChart"></canvas></div>
+      </div>
+    </section>
+
+    <!-- Data Table -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h2 class="text-sm font-bold text-slate-800">Log Monitoring Produksi</h2>
+        <span id="tableCount" class="text-xs text-slate-500">0 data</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-slate-50 text-slate-600 text-xs uppercase border-b">
+            <tr>
+              <th class="px-4 py-3">Tanggal</th>
+              <th class="px-4 py-3">Hari</th>
+              <th class="px-4 py-3">Shift</th>
+              <th class="px-4 py-3">Produk</th>
+              <th class="px-4 py-3">Kode Trace</th>
+              <th class="px-4 py-3 text-right">Cooking</th>
+              <th class="px-4 py-3 text-right">Counter</th>
+              <th class="px-4 py-3 text-right">Coating</th>
+              <th class="px-4 py-3 text-right">Rej. Masse</th>
+              <th class="px-4 py-3 text-right">Rej. Bersih</th>
+              <th class="px-4 py-3 text-right">Yield</th>
+              <th class="px-4 py-3">Group & Operator</th>
+              <th class="px-4 py-3">Group Libur</th>
+              <th class="px-4 py-3">Target Waktu</th>
+              <th class="px-4 py-3">Keterangan</th>
+              <th class="px-4 py-3 text-center no-print">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Ringkasan Jadwal Shift Mingguan (Untuk Meeting) -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-sm font-bold text-slate-800">Matriks Jadwal Shift Otomatis Divisi Starchless</h2>
+        <span class="text-xs text-slate-500">7 Group • Rotasi Mingguan</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs sm:text-sm text-left">
+          <thead class="bg-slate-50 text-slate-600 uppercase border-b">
+            <tr>
+              <th class="px-4 py-2.5">Hari</th>
+              <th class="px-4 py-2.5">Shift 1</th>
+              <th class="px-4 py-2.5">Shift 2</th>
+              <th class="px-4 py-2.5">Shift 3</th>
+              <th class="px-4 py-2.5 text-rose-700">Libur</th>
+            </tr>
+          </thead>
+          <tbody id="scheduleMatrixBody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Input / Edit -->
+  <div id="formModal" class="fixed inset-0 z-50 hidden bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b pb-3">
+        <h3 id="modalTitle" class="text-lg font-bold text-slate-900">Input Data Produksi</h3>
+        <button onclick="closeModal()" class="text-slate-400 hover:text-slate-700 text-xl">&times;</button>
+      </div>
+      <form id="dataForm" onsubmit="saveRecord(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <input type="hidden" id="recId" />
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Tanggal *</label>
+          <input type="date" id="tanggal" required onchange="updateShiftScheduleUI()" class="w-full rounded-lg border px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Shift *</label>
+          <select id="shift" required onchange="updateShiftScheduleUI()" class="w-full rounded-lg border px-3 py-2 text-sm bg-white">
+            <option value="1">Shift 1</option>
+            <option value="2">Shift 2</option>
+            <option value="3">Shift 3</option>
+          </select>
+        </div>
+
+        <!-- Panel Otomatis Jadwal Shift -->
+        <div id="shiftAutoCard" class="sm:col-span-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span id="autoHariLabel" class="text-xs font-bold uppercase tracking-wide text-emerald-900">Hari: -</span>
+            <span id="autoLiburBadge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700">Libur: -</span>
+          </div>
+          <div id="autoDutyList" class="text-xs sm:text-sm text-slate-700 space-y-1"></div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Produk *</label>
+          <input list="produkList" id="produk" required class="w-full rounded-lg border px-3 py-2 text-sm" />
+          <datalist id="produkList">
+            <option value="Minimonz 3D 5.0 gr/oc"></option>
+            <option value="3D Zaurus 5.0 gr/oc"></option>
+          </datalist>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Kode Trace</label>
+          <input type="text" id="kodeTrace" class="w-full rounded-lg border px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Cooking Result *</label>
+          <input type="number" step="any" id="cooking" required class="w-full rounded-lg border px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Counter</label>
+          <input type="number" step="any" id="counter" value="0" class="w-full rounded-lg border px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Coating Result *</label>
+          <input type="number" step="any" id="coating" required class="w-full rounded-lg border px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Reject Masse</label>
+          <input type="number" step="any" id="rejectMasse" value="0" class="w-full rounded-lg border px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Reject Bersih</label>
+          <input type="number" step="any" id="rejectBersih" value="0" class="w-full rounded-lg border px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Group & Operator Bertugas (Otomatis)</label>
+          <input type="text" id="operatorGroup" readonly class="w-full rounded-lg border bg-slate-100 text-slate-700 px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Group Libur (Otomatis)</label>
+          <input type="text" id="groupLibur" readonly class="w-full rounded-lg border bg-rose-50 text-rose-700 px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Target Waktu Produksi</label>
+          <input type="text" id="targetWaktu" placeholder="cth: 07:00 - 15:00" class="w-full rounded-lg border px-3 py-2 text-sm" />
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Keterangan</label>
+          <textarea id="keterangan" rows="2" class="w-full rounded-lg border px-3 py-2 text-sm"></textarea>
+        </div>
+        <div class="sm:col-span-2 flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-lg border text-sm">Batal</button>
+          <button type="submit" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = "https://script.google.com/macros/s/AKfycbxRFiyGDTy5EnlghKNvEfTrcAdb66bPdweyDRH7IfyshEhhsGUQze-cQNJ8Ve6MYAyuYQ/exec";
+    const LOCAL_KEY = "starchless_monitoring_cache_v2";
+
+    const GROUPS = {
+      1: ["Handy Ribowo", "Deki Khaerul R", "Hamdani"],
+      2: ["M Rizkie Awaludin", "Deni Hermawan", "Rudi Heri"],
+      3: ["Fahrurrozi", "Cece Sudirman", "Tedi Bahri"],
+      4: ["M Rizki Ramadhani", "Fikri Anjaya", "Agus Tri Prasetyo"],
+      5: ["Muhamad Irpani", "Riandi Ridwan", "Danis Hudaya"],
+      6: ["M Reyhan Ali I", "Rahmat Mujizat", "Aditya Ramadhana"],
+      7: ["Tribudi Wicaksono", "Ismail", "M Firdaus"]
+    };
+
+    const SCHEDULE = {
+      "Senin":  { s1: [7, 1], s2: [5, 6], s3: [3, 4], off: 2 },
+      "Selasa": { s1: [1, 2], s2: [6, 7], s3: [4, 5], off: 3 },
+      "Rabu":   { s1: [2, 3], s2: [7, 1], s3: [5, 6], off: 4 },
+      "Kamis":  { s1: [3, 4], s2: [1, 2], s3: [6, 7], off: 5 },
+      "Jumat":  { s1: [4, 5], s2: [2, 3], s3: [1, 7], off: 6 },
+      "Sabtu":  { s1: [5, 6], s2: [3, 4], s3: [1, 2], off: 7 },
+      "Minggu": { s1: [6, 7], s2: [5, 4], s3: [2, 3], off: 1 }
+    };
+
+    const DAY_NAMES = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+
+    function getDayName(dateStr) {
+      if (!dateStr) return "Senin";
+      const [y, m, d] = dateStr.split("-").map(Number);
+      const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+      return DAY_NAMES[dt.getUTCDay()];
+    }
+
+    function formatGroupDuty(groupIds) {
+      return groupIds.map(g => `Group ${g} (${GROUPS[g].join(", ")})`).join(" & ");
+    }
+
+    function getShiftInfo(dateStr, shift) {
+      const day = getDayName(dateStr);
+      const rule = SCHEDULE[day] || SCHEDULE["Senin"];
+      const sKey = `s${String(shift || "1")}`;
+      const dutyGroups = rule[sKey] || rule.s1;
+      const offGroup = rule.off;
+      return {
+        day,
+        rule,
+        dutyGroups,
+        dutyText: formatGroupDuty(dutyGroups),
+        offGroup,
+        offText: `Group ${offGroup} (${GROUPS[offGroup].join(", ")})`
+      };
+    }
+
+    function renderScheduleMatrix() {
+      const tbody = document.getElementById("scheduleMatrixBody");
+      tbody.innerHTML = Object.entries(SCHEDULE).map(([day, r]) => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-4 py-2.5 font-semibold">${day}</td>
+          <td class="px-4 py-2.5">${formatGroupDuty(r.s1)}</td>
+          <td class="px-4 py-2.5">${formatGroupDuty(r.s2)}</td>
+          <td class="px-4 py-2.5">${formatGroupDuty(r.s3)}</td>
+          <td class="px-4 py-2.5 text-rose-700 font-medium">Group ${r.off} (${GROUPS[r.off].join(", ")})</td>
+        </tr>
+      `).join("");
+    }
+
+    function updateShiftScheduleUI() {
+      const dateStr = document.getElementById("tanggal").value;
+      const shift = document.getElementById("shift").value;
+      const info = getShiftInfo(dateStr, shift);
+
+      document.getElementById("autoHariLabel").textContent = `Hari: ${info.day} • Shift ${shift}`;
+      document.getElementById("autoLiburBadge").textContent = `Libur: Group ${info.offGroup}`;
+      document.getElementById("autoDutyList").innerHTML = `
+        <div><b>Bertugas (Shift ${shift}):</b> ${escapeHtml(info.dutyText)}</div>
+        <div class="text-rose-700"><b>Libur Hari Ini:</b> ${escapeHtml(info.offText)}</div>
+        <div class="text-xs text-slate-500">Ringkasan: S1 (${info.rule.s1.join("&")}) | S2 (${info.rule.s2.join("&")}) | S3 (${info.rule.s3.join("&")})</div>
+      `;
+      document.getElementById("operatorGroup").value = info.dutyText;
+      document.getElementById("groupLibur").value = `Group ${info.offGroup} - ${GROUPS[info.offGroup].join(", ")}`;
+    }
+
+    let records = [];
+    let trendChart, rejectChart;
+
+    function setSyncBadge(text, cls = "bg-slate-100 text-slate-600") {
+      const el = document.getElementById("syncBadge");
+      el.textContent = text;
+      el.className = `text-xs px-2 py-0.5 rounded ${cls}`;
+    }
+
+    async function loadData() {
+      setSyncBadge("Sinkronisasi...", "bg-amber-100 text-amber-800");
+      try {
+        const res = await fetch(`${API_URL}?action=list`, { cache: "no-store" });
+        const json = await res.json();
+        if (json.ok && Array.isArray(json.data)) {
+          records = json.data;
+          localStorage.setItem(LOCAL_KEY, JSON.stringify(records));
+          setSyncBadge("Terhubung Sheets", "bg-emerald-100 text-emerald-800");
+        } else {
+          throw new Error("Format respons tidak sesuai");
+        }
+      } catch (err) {
+        const cached = localStorage.getItem(LOCAL_KEY);
+        records = cached ? JSON.parse(cached) : [];
+        setSyncBadge("Mode Cache Lokal", "bg-rose-100 text-rose-800");
+      }
+      populateProdukFilter();
+      renderAll();
+    }
+
+    function populateProdukFilter() {
+      const select = document.getElementById("filterProduk");
+      const current = select.value;
+      const products = [...new Set(["Minimonz 3D 5.0 gr/oc", "3D Zaurus 5.0 gr/oc", ...records.map(r => r.produk).filter(Boolean)])];
+      select.innerHTML = `<option value="">Semua Produk</option>` + products.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join("");
+      select.value = current;
+    }
+
+    function getFiltered() {
+      const start = document.getElementById("filterStart").value;
+      const end = document.getElementById("filterEnd").value;
+      const produk = document.getElementById("filterProduk").value;
+      const shift = document.getElementById("filterShift").value;
+      const q = document.getElementById("filterSearch").value.trim().toLowerCase();
+
+      return records.filter(r => {
+        if (start && r.tanggal < start) return false;
+        if (end && r.tanggal > end) return false;
+        if (produk && r.produk !== produk) return false;
+        if (shift && String(r.shift) !== shift) return false;
+        if (q) {
+          const hay = `${r.kodeTrace || ""} ${r.operatorGroup || ""} ${r.groupLibur || ""} ${r.produk || ""} ${r.keterangan || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function calcYield(r) {
+      const cook = Number(r.cooking) || 0;
+      const coat = Number(r.coating) || 0;
+      return cook > 0 ? (coat / cook) * 100 : 0;
+    }
+
+    function renderAll() {
+      const data = getFiltered();
+      const totalCook = data.reduce((s, r) => s + (Number(r.cooking) || 0), 0);
+      const totalCoat = data.reduce((s, r) => s + (Number(r.coating) || 0), 0);
+      const totalRejM = data.reduce((s, r) => s + (Number(r.rejectMasse) || 0), 0);
+      const totalRejB = data.reduce((s, r) => s + (Number(r.rejectBersih) || 0), 0);
+      const totalCounter = data.reduce((s, r) => s + (Number(r.counter) || 0), 0);
+      const yieldPct = totalCook > 0 ? (totalCoat / totalCook) * 100 : 0;
+
+      document.getElementById("kpiCooking").textContent = fmt(totalCook);
+      document.getElementById("kpiCoating").textContent = fmt(totalCoat);
+      document.getElementById("kpiReject").textContent = fmt(totalRejM + totalRejB);
+      document.getElementById("kpiRejectSub").textContent = `Masse: ${fmt(totalRejM)} | Bersih: ${fmt(totalRejB)}`;
+      document.getElementById("kpiYield").textContent = `${yieldPct.toFixed(1)}%`;
+      document.getElementById("kpiCounter").textContent = fmt(totalCounter);
+      document.getElementById("kpiRows").textContent = `${data.length} baris data`;
+      document.getElementById("tableCount").textContent = `${data.length} data`;
+
+      const tbody = document.getElementById("tableBody");
+      if (!data.length) {
+        tbody.innerHTML = `<tr><td colspan="16" class="px-4 py-8 text-center text-slate-400">Belum ada data sesuai filter. Klik <b>+ Input Data</b> untuk menambah.</td></tr>`;
+      } else {
+        tbody.innerHTML = data.map(r => {
+          const y = calcYield(r);
+          const info = getShiftInfo(r.tanggal, r.shift);
+          const dutyText = r.operatorGroup || info.dutyText;
+          const offText = r.groupLibur || `Group ${info.offGroup}`;
+          return `
+            <tr class="hover:bg-slate-50">
+              <td class="px-4 py-2.5 whitespace-nowrap">${escapeHtml(r.tanggal || "")}</td>
+              <td class="px-4 py-2.5 whitespace-nowrap">${escapeHtml(r.hari || info.day)}</td>
+              <td class="px-4 py-2.5">S${escapeHtml(String(r.shift || ""))}</td>
+              <td class="px-4 py-2.5 font-medium">${escapeHtml(r.produk || "")}</td>
+              <td class="px-4 py-2.5 font-mono text-xs">${escapeHtml(r.kodeTrace || "-")}</td>
+              <td class="px-4 py-2.5 text-right">${fmt(r.cooking)}</td>
+              <td class="px-4 py-2.5 text-right">${fmt(r.counter)}</td>
+              <td class="px-4 py-2.5 text-right text-emerald-700 font-semibold">${fmt(r.coating)}</td>
+              <td class="px-4 py-2.5 text-right text-rose-600">${fmt(r.rejectMasse)}</td>
+              <td class="px-4 py-2.5 text-right text-rose-600">${fmt(r.rejectBersih)}</td>
+              <td class="px-4 py-2.5 text-right font-bold">${y.toFixed(1)}%</td>
+              <td class="px-4 py-2.5 max-w-[240px] truncate" title="${escapeHtml(dutyText)}">${escapeHtml(dutyText)}</td>
+              <td class="px-4 py-2.5 max-w-[160px] truncate text-rose-700" title="${escapeHtml(offText)}">${escapeHtml(offText)}</td>
+              <td class="px-4 py-2.5 whitespace-nowrap">${escapeHtml(r.targetWaktu || "-")}</td>
+              <td class="px-4 py-2.5 max-w-[180px] truncate" title="${escapeHtml(r.keterangan || "")}">${escapeHtml(r.keterangan || "-")}</td>
+              <td class="px-4 py-2.5 text-center whitespace-nowrap no-print">
+                <button onclick='editRecord("${r.id}")' class="text-sky-600 hover:underline mr-2">Edit</button>
+                <button onclick='deleteRecord("${r.id}")' class="text-rose-600 hover:underline">Hapus</button>
+              </td>
+            </tr>
+          `;
+        }).join("");
+      }
+
+      renderCharts(data, totalCoat, totalRejM, totalRejB);
+    }
+
+    function renderCharts(data, totalCoat, totalRejM, totalRejB) {
+      const grouped = {};
+      data.forEach(r => {
+        const key = r.tanggal || "Tanpa Tanggal";
+        if (!grouped[key]) grouped[key] = { cook: 0, coat: 0 };
+        grouped[key].cook += Number(r.cooking) || 0;
+        grouped[key].coat += Number(r.coating) || 0;
+      });
+      const labels = Object.keys(grouped).sort();
+      const cookSeries = labels.map(k => grouped[k].cook);
+      const coatSeries = labels.map(k => grouped[k].coat);
+      const yieldSeries = labels.map(k => grouped[k].cook > 0 ? +(grouped[k].coat / grouped[k].cook * 100).toFixed(1) : 0);
+
+      if (trendChart) trendChart.destroy();
+      trendChart = new Chart(document.getElementById("trendChart"), {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [
+            { label: "Cooking", data: cookSeries, backgroundColor: "rgba(148,163,184,0.65)", yAxisID: "y" },
+            { label: "Coating", data: coatSeries, backgroundColor: "rgba(16,185,129,0.75)", yAxisID: "y" },
+            { label: "Yield (%)", data: yieldSeries, type: "line", borderColor: "#0f766e", backgroundColor: "#0f766e", tension: 0.3, yAxisID: "y1" }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: {
+            y: { beginAtZero: true, position: "left" },
+            y1: { beginAtZero: true, max: 120, position: "right", grid: { drawOnChartArea: false } }
+          }
+        }
+      });
+
+      if (rejectChart) rejectChart.destroy();
+      rejectChart = new Chart(document.getElementById("rejectChart"), {
+        type: "doughnut",
+        data: {
+          labels: ["Coating Result", "Reject Masse", "Reject Bersih"],
+          datasets: [{ data: [totalCoat, totalRejM, totalRejB], backgroundColor: ["#10b981", "#f43f5e", "#fb923c"] }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+      });
+    }
+
+    function openModal(rec = null) {
+      document.getElementById("formModal").classList.remove("hidden");
+      document.getElementById("modalTitle").textContent = rec ? "Edit Data Produksi" : "Input Data Produksi";
+      document.getElementById("recId").value = rec?.id || "";
+      document.getElementById("tanggal").value = rec?.tanggal || new Date().toISOString().slice(0, 10);
+      document.getElementById("shift").value = rec?.shift || "1";
+      document.getElementById("produk").value = rec?.produk || "Minimonz 3D 5.0 gr/oc";
+      document.getElementById("kodeTrace").value = rec?.kodeTrace || "";
+      document.getElementById("cooking").value = rec?.cooking ?? "";
+      document.getElementById("counter").value = rec?.counter ?? 0;
+      document.getElementById("coating").value = rec?.coating ?? "";
+      document.getElementById("rejectMasse").value = rec?.rejectMasse ?? 0;
+      document.getElementById("rejectBersih").value = rec?.rejectBersih ?? 0;
+      document.getElementById("targetWaktu").value = rec?.targetWaktu || "";
+      document.getElementById("keterangan").value = rec?.keterangan || "";
+      updateShiftScheduleUI();
+    }
+
+    function closeModal() {
+      document.getElementById("formModal").classList.add("hidden");
+    }
+
+    function editRecord(id) {
+      const rec = records.find(r => String(r.id) === String(id));
+      if (rec) openModal(rec);
+    }
+
+    async function saveRecord(e) {
+      e.preventDefault();
+      const tanggal = document.getElementById("tanggal").value;
+      const shift = document.getElementById("shift").value;
+      const info = getShiftInfo(tanggal, shift);
+      const id = document.getElementById("recId").value || `ST-${Date.now()}`;
+      const isEdit = Boolean(document.getElementById("recId").value);
+      const payload = {
+        id,
+        tanggal,
+        hari: info.day,
+        shift,
+        produk: document.getElementById("produk").value.trim(),
+        kodeTrace: document.getElementById("kodeTrace").value.trim(),
+        cooking: Number(document.getElementById("cooking").value) || 0,
+        counter: Number(document.getElementById("counter").value) || 0,
+        coating: Number(document.getElementById("coating").value) || 0,
+        rejectMasse: Number(document.getElementById("rejectMasse").value) || 0,
+        rejectBersih: Number(document.getElementById("rejectBersih").value) || 0,
+        operatorGroup: document.getElementById("operatorGroup").value,
+        groupLibur: document.getElementById("groupLibur").value,
+        targetWaktu: document.getElementById("targetWaktu").value.trim(),
+        keterangan: document.getElementById("keterangan").value.trim()
+      };
+
+      if (isEdit) {
+        records = records.map(r => String(r.id) === String(id) ? payload : r);
+      } else {
+        records.unshift(payload);
+      }
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(records));
+      populateProdukFilter();
+      renderAll();
+      closeModal();
+
+      try {
+        await fetch(API_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: isEdit ? "update" : "create", data: payload })
+        });
+        setSyncBadge("Tersimpan ke Sheets", "bg-emerald-100 text-emerald-800");
+      } catch {
+        setSyncBadge("Tersimpan Lokal", "bg-amber-100 text-amber-800");
+      }
+    }
+
+    async function deleteRecord(id) {
+      if (!confirm("Yakin ingin menghapus data ini?")) return;
+      records = records.filter(r => String(r.id) !== String(id));
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(records));
+      renderAll();
+
+      try {
+        await fetch(API_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "delete", id })
+        });
+      } catch {}
+    }
+
+    function toggleMeetingMode() {
+      document.getElementById("appBody").classList.toggle("meeting-mode");
+      const active = document.getElementById("appBody").classList.contains("meeting-mode");
+      document.getElementById("btnMeeting").textContent = active ? "Keluar Mode Meeting" : "Mode Meeting";
+    }
+
+    async function exportPNG() {
+      const canvas = await html2canvas(document.getElementById("captureArea"), { scale: 2, backgroundColor: "#f8fafc" });
+      const a = document.createElement("a");
+      a.download = `Monitoring-Starchless-${new Date().toISOString().slice(0,10)}.png`;
+      a.href = canvas.toDataURL("image/png");
+      a.click();
+    }
+
+    function exportChartPNG() {
+      const src = document.getElementById("trendChart");
+      const a = document.createElement("a");
+      a.download = `Grafik-Starchless-${new Date().toISOString().slice(0,10)}.png`;
+      a.href = src.toDataURL("image/png", 1.0);
+      a.click();
+    }
+
+    function exportPDF() {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: "landscape" });
+      doc.setFontSize(14);
+      doc.text("MONITORING PRODUKSI STARCHLESS — DIVISI STARCHLESS", 14, 15);
+      doc.setFontSize(10);
+      doc.text(`Yield: ${document.getElementById("kpiYield").textContent} | Cooking: ${document.getElementById("kpiCooking").textContent} | Coating: ${document.getElementById("kpiCoating").textContent} | Reject: ${document.getElementById("kpiReject").textContent}`, 14, 22);
+
+      const trendImg = document.getElementById("trendChart").toDataURL("image/png", 1.0);
+      doc.addImage(trendImg, "PNG", 14, 26, 175, 58);
+
+      const rows = getFiltered().map(r => {
+        const info = getShiftInfo(r.tanggal, r.shift);
+        return [
+          r.tanggal, r.hari || info.day, r.shift, r.produk, r.kodeTrace || "-", r.cooking, r.counter, r.coating,
+          r.rejectMasse, r.rejectBersih, `${calcYield(r).toFixed(1)}%`, r.operatorGroup || info.dutyText, r.groupLibur || `Group ${info.offGroup}`, r.keterangan || "-"
+        ];
+      });
+      doc.autoTable({
+        startY: 90,
+        head: [["Tanggal","Hari","Shift","Produk","Kode Trace","Cooking","Counter","Coating","Rej.M","Rej.B","Yield","Group & Operator","Libur","Ket"]],
+        body: rows,
+        styles: { fontSize: 7 }
+      });
+      doc.save(`Monitoring-Starchless-${new Date().toISOString().slice(0,10)}.pdf`);
+    }
+
+    function exportXLSX() {
+      const rows = getFiltered().map(r => {
+        const info = getShiftInfo(r.tanggal, r.shift);
+        return {
+          ID: r.id,
+          TANGGAL: r.tanggal,
+          HARI: r.hari || info.day,
+          SHIFT: r.shift,
+          PRODUK: r.produk,
+          KODE_TRACE: r.kodeTrace,
+          COOKING_RESULT: r.cooking,
+          COUNTER: r.counter,
+          COATING_RESULT: r.coating,
+          REJECT_MASSE: r.rejectMasse,
+          REJECT_BERSIH: r.rejectBersih,
+          YIELD_PCT: Number(calcYield(r).toFixed(2)),
+          OPERATOR_GROUP: r.operatorGroup || info.dutyText,
+          GROUP_LIBUR: r.groupLibur || `Group ${info.offGroup}`,
+          TARGET_WAKTU_PRODUKSI: r.targetWaktu,
+          KETERANGAN: r.keterangan
+        };
+      });
+
+      const schedRows = Object.entries(SCHEDULE).map(([day, r]) => ({
+        HARI: day,
+        SHIFT_1: formatGroupDuty(r.s1),
+        SHIFT_2: formatGroupDuty(r.s2),
+        SHIFT_3: formatGroupDuty(r.s3),
+        LIBUR: `Group ${r.off} (${GROUPS[r.off].join(", ")})`
+      }));
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), "Monitoring");
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(schedRows), "Jadwal_Shift");
+      XLSX.writeFile(wb, `Monitoring-Starchless-${new Date().toISOString().slice(0,10)}.xlsx`);
+    }
+
+    function fmt(n) {
+      return Number(n || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 });
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    renderScheduleMatrix();
+    loadData();
+  </script>
+</body>
+</html>
